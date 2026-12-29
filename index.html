@@ -46,7 +46,7 @@
 </head>
 <body>
 <header>
-  <h1>🚴 Virtualus dviratis – prototipas <span style="font-size:12px;color:var(--muted);font-weight:400">v4</span></h1>
+  <h1>🚴 Virtualus dviratis – prototipas <span style="font-size:12px;color:var(--muted);font-weight:400">v5</span></h1>
   <div class="btns">
     <button id="btnTrainer">Prijungti treniruoklį / galios matuoklį</button>
     <button id="btnHr">Prijungti pulsą</button>
@@ -118,7 +118,12 @@
           <button id="btnReset">Iš naujo</button>
         </div>
         <div class="row" style="margin-top:8px">
-          <button id="btnExport" disabled>Atsisiųsti .TCX (Strava)</button>
+          <button id="btnExport" disabled>Išsaugoti .TCX (Strava)</button>
+        </div>
+        <div id="tcxBox" style="display:none;margin-top:8px">
+          <div class="note">Jei failas neišsisaugojo, nukopijuokite turinį ir išsaugokite jį kaip .tcx failą.</div>
+          <textarea id="tcxText" readonly style="width:100%;height:60px;margin-top:6px;background:#11181e;color:var(--muted);border:1px solid var(--line);border-radius:8px;font-size:10px"></textarea>
+          <button id="tcxCopy" style="margin-top:6px">Kopijuoti</button>
         </div>
       </div>
   
@@ -509,7 +514,7 @@ setInterval(() => {
       S.lastSampleT = t;
       S.samples.push({ t, dist: S.dist, p: c.power, cad: c.cadence, hr: c.hr, v: S.v, ele: routeAt(S.route, S.dist).ele });
     }
-    if (S.dist >= target) { S.dist = target; S.finished = true; S.riding = false; $('btnStart').textContent = 'Baigta 🎉'; $('btnStart').disabled = true; log('Treniruotė baigta!'); }
+    if (S.dist >= target) { S.dist = target; S.v = 0; S.finished = true; S.riding = false; $('btnStart').textContent = 'Baigta 🎉'; $('btnStart').disabled = true; log('Treniruotė baigta!'); }
     $('btnExport').disabled = S.samples.length < 2;
   }
   sendGrade(trainerGrade(grade, +$('difficulty').value, S.gear));
@@ -623,16 +628,40 @@ document.addEventListener('keydown', e => {
   if (e.key === 'ArrowUp' || e.key === '+' || e.key === '=') { shift(1); e.preventDefault(); }
   if (e.key === 'ArrowDown' || e.key === '-') { shift(-1); e.preventDefault(); }
 });
-$('btnExport').onclick = () => {
+$('btnExport').onclick = async () => {
   const xml = buildTcx(S.samples, S.startDate || new Date(), S.route);
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([xml], { type: 'application/vnd.garmin.tcx+xml' }));
-  a.download = 'treniruote-' + (S.startDate || new Date()).toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.tcx';
-  a.click();
+  const name = 'treniruote-' + (S.startDate || new Date()).toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.tcx';
+  // 1) iPhone / Android: bendrinimo langas („Išsaugoti į Failus“, AirDrop, el. paštas…)
+  try {
+    const file = new File([xml], name, { type: 'application/xml' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: 'Treniruotė' });
+      log('Failas perduotas bendrinimui: ' + name);
+      return;
+    }
+    log('Bendrinimas su failais nepalaikomas, bandomas atsisiuntimas…');
+  } catch (e) {
+    if (e && e.name === 'AbortError') { log('Bendrinimas atšauktas'); return; }
+    log('Bendrinti nepavyko: ' + errText(e));
+  }
+  // 2) Kompiuteris: įprastas atsisiuntimas
+  try {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([xml], { type: 'application/xml' }));
+    a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    log('Atsisiuntimas pradėtas: ' + name);
+  } catch (e) { log('Atsisiųsti nepavyko: ' + errText(e)); }
+  // 3) Atsarginis variantas: kopijavimas
+  $('tcxBox').style.display = 'block';
+  $('tcxText').value = xml;
+};
+$('tcxCopy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('tcxText').value); log('TCX turinys nukopijuotas'); }
+  catch (e) { $('tcxText').select(); document.execCommand('copy'); log('TCX turinys pažymėtas ir nukopijuotas'); }
 };
 
 setRoute(S.route);
-log('Paruošta (v4). Bluetooth: ' + (navigator.bluetooth ? 'yra' : 'nėra') + '. Naršyklė: ' + navigator.userAgent.slice(0, 120));
+log('Paruošta (v5). Bluetooth: ' + (navigator.bluetooth ? 'yra' : 'nėra') + '. Naršyklė: ' + navigator.userAgent.slice(0, 120));
 </script>
 </body>
 </html>
