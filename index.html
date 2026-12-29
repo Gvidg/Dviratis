@@ -361,10 +361,27 @@ async function connectGatt(device) {
 
 async function connectTrainer(showAll) {
   try {
-    const opts = showAll
-      ? { acceptAllDevices: true, optionalServices: [0x1826, 0x1818, 0x180d, 0x1816] }
-      : { filters: [{ services: [0x1826] }, { services: [0x1818] }], optionalServices: [0x1826, 0x1818, 0x180d] };
-    const device = await navigator.bluetooth.requestDevice(opts);
+    const U = n => '0000' + n.toString(16).padStart(4, '0') + '-0000-1000-8000-00805f9b34fb';
+    // Kai kurios naršyklės (pvz., Bluefy) nepriima sudėtingesnių užklausų,
+    // todėl bandome kelis variantus nuo paprasčiausio.
+    const attempts = showAll ? [
+      { acceptAllDevices: true, optionalServices: [U(0x1826), U(0x1818)] },
+      { filters: ['D100', 'Van', 'VR', 'Onelap', 'ONELAP', 'Decathlon', 'D1'].map(p => ({ namePrefix: p })), optionalServices: [U(0x1826), U(0x1818)] },
+    ] : [
+      { filters: [{ services: [U(0x1826)] }] },
+      { filters: [{ services: [0x1826] }] },
+      { filters: [{ services: [U(0x1818)] }] },
+    ];
+    let device = null, lastErr = null;
+    for (const [i, opts] of attempts.entries()) {
+      try { device = await navigator.bluetooth.requestDevice(opts); break; }
+      catch (e) {
+        lastErr = e;
+        if (e.name === 'NotFoundError' && /cancel/i.test(e.message)) throw e; // vartotojas atšaukė
+        log(`Paieškos variantas ${i + 1} nepavyko: ${e.name}: ${e.message}`);
+      }
+    }
+    if (!device) throw lastErr;
     log('Jungiamasi prie ' + (device.name || 'įrenginio be pavadinimo') + '…');
     device.addEventListener('gattserverdisconnected', () => {
       log(device.name + ' atsijungė');
