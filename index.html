@@ -50,6 +50,7 @@
   <div class="btns">
     <button id="btnTrainer">Prijungti treniruoklį / galios matuoklį</button>
     <button id="btnHr">Prijungti pulsą</button>
+    <button id="btnAll">Nerandu treniruoklio – rodyti visus</button>
   </div>
   <div class="dev" id="devStatus">Įranga neprijungta</div>
 </header>
@@ -348,22 +349,43 @@ function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&
 // ===================== Bluetooth =====================
 if (!navigator.bluetooth) { $('noBt').style.display = 'block'; $('btnTrainer').disabled = true; $('btnHr').disabled = true; }
 
-$('btnTrainer').onclick = async () => {
+$('btnTrainer').onclick = () => connectTrainer(false);
+$('btnAll').onclick = () => connectTrainer(true);
+
+async function connectGatt(device) {
+  for (let i = 1; i <= 3; i++) {
+    try { return await device.gatt.connect(); }
+    catch (e) { log(`Prisijungti nepavyko (${i}/3): ${e.message}`); if (i === 3) throw e; await new Promise(r => setTimeout(r, 1000)); }
+  }
+}
+
+async function connectTrainer(showAll) {
   try {
-    const device = await navigator.bluetooth.requestDevice({
-      filters: [{ services: [0x1826] }, { services: [0x1818] }],
-      optionalServices: [0x1826, 0x1818, 0x180d]
-    });
-    log('Jungiamasi prie ' + device.name + '…');
+    const opts = showAll
+      ? { acceptAllDevices: true, optionalServices: [0x1826, 0x1818, 0x180d, 0x1816] }
+      : { filters: [{ services: [0x1826] }, { services: [0x1818] }], optionalServices: [0x1826, 0x1818, 0x180d] };
+    const device = await navigator.bluetooth.requestDevice(opts);
+    log('Jungiamasi prie ' + (device.name || 'įrenginio be pavadinimo') + '…');
     device.addEventListener('gattserverdisconnected', () => {
       log(device.name + ' atsijungė');
       if (S.trainer.name === device.name) { S.trainer.name = null; S.trainer.cp = null; S.trainer.controllable = false; }
       if (S.pm.name === device.name) S.pm.name = null;
       updateDevStatus();
     });
-    const server = await device.gatt.connect();
-    let ftms = null;
+    const server = await connectGatt(device);
+    log('Prisijungta. Ieškoma treniruoklio paslaugų…');
+    let ftms = null, cpsFound = true;
     try { ftms = await server.getPrimaryService(0x1826); } catch (e) {}
+    if (!ftms) { try { await server.getPrimaryService(0x1818); } catch (e) { cpsFound = false; } }
+    if (!ftms && !cpsFound) {
+      try {
+        const list = await server.getPrimaryServices();
+        log('Rastos paslaugos: ' + list.map(s => s.uuid.slice(4, 8)).join(', '));
+      } catch (e) { log('Paslaugų sąrašo gauti nepavyko: ' + e.message); }
+      log('Šis įrenginys neturi FTMS ar galios paslaugos. Ar pasirinkote treniruoklį?');
+      device.gatt.disconnect();
+      return;
+    }
     if (ftms) {
       S.trainer.name = device.name || 'Treniruoklis';
       const data = await ftms.getCharacteristic(0x2AD2);
@@ -403,8 +425,11 @@ $('btnTrainer').onclick = async () => {
       log('Galios matuoklio duomenys gaunami');
     }
     updateDevStatus();
-  } catch (e) { if (e.name !== 'NotFoundError') log('Klaida: ' + e.message); }
-};
+  } catch (e) {
+    if (e.name === 'NotFoundError') log('Įrenginys nepasirinktas. Jei treniruoklio sąraše nėra, pabandykite „rodyti visus“.');
+    else log('Klaida: ' + e.name + ': ' + e.message);
+  }
+}
 
 $('btnHr').onclick = async () => {
   try {
