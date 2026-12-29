@@ -46,7 +46,7 @@
 </head>
 <body>
 <header>
-  <h1>🚴 Virtualus dviratis – prototipas</h1>
+  <h1>🚴 Virtualus dviratis – prototipas <span style="font-size:12px;color:var(--muted);font-weight:400">v4</span></h1>
   <div class="btns">
     <button id="btnTrainer">Prijungti treniruoklį / galios matuoklį</button>
     <button id="btnHr">Prijungti pulsą</button>
@@ -335,6 +335,13 @@ const S = {
   hr: { bpm: null, ts: 0, name: null },
 };
 
+function errText(e) {
+  if (e == null) return 'tuščia klaida (' + e + ')';
+  if (typeof e === 'string') return e;
+  let t = (e.name || e.constructor && e.constructor.name || 'Klaida') + ': ' + (e.message || '');
+  if (!e.message) { try { t += JSON.stringify(e); } catch (_) {} t += ' / ' + String(e); }
+  return t;
+}
 function log(msg) { const el = $('log'); el.textContent += new Date().toLocaleTimeString() + '  ' + msg + '\n'; el.scrollTop = el.scrollHeight; }
 
 function updateDevStatus() {
@@ -355,7 +362,7 @@ $('btnAll').onclick = () => connectTrainer(true);
 async function connectGatt(device) {
   for (let i = 1; i <= 3; i++) {
     try { return await device.gatt.connect(); }
-    catch (e) { log(`Prisijungti nepavyko (${i}/3): ${e.message}`); if (i === 3) throw e; await new Promise(r => setTimeout(r, 1000)); }
+    catch (e) { log(`Prisijungti nepavyko (${i}/3): ${errText(e)}`); if (i === 3) throw e; await new Promise(r => setTimeout(r, 1000)); }
   }
 }
 
@@ -377,8 +384,8 @@ async function connectTrainer(showAll) {
       try { device = await navigator.bluetooth.requestDevice(opts); break; }
       catch (e) {
         lastErr = e;
-        if (e.name === 'NotFoundError' && /cancel/i.test(e.message)) throw e; // vartotojas atšaukė
-        log(`Paieškos variantas ${i + 1} nepavyko: ${e.name}: ${e.message}`);
+        if (e && e.name === 'NotFoundError' && /cancel/i.test(e.message || '')) throw e; // vartotojas atšaukė
+        log(`Paieškos variantas ${i + 1} nepavyko: ${errText(e)}`);
       }
     }
     if (!device) throw lastErr;
@@ -398,7 +405,7 @@ async function connectTrainer(showAll) {
       try {
         const list = await server.getPrimaryServices();
         log('Rastos paslaugos: ' + list.map(s => s.uuid.slice(4, 8)).join(', '));
-      } catch (e) { log('Paslaugų sąrašo gauti nepavyko: ' + e.message); }
+      } catch (e) { log('Paslaugų sąrašo gauti nepavyko: ' + errText(e)); }
       log('Šis įrenginys neturi FTMS ar galios paslaugos. Ar pasirinkote treniruoklį?');
       device.gatt.disconnect();
       return;
@@ -426,7 +433,7 @@ async function connectTrainer(showAll) {
         await cp.writeValueWithResponse(new Uint8Array([0x07])); // Start / Resume
         S.trainer.cp = cp; S.trainer.controllable = true;
         log('Treniruoklio pasipriešinimas valdomas (SIM režimas)');
-      } catch (e) { log('Pasipriešinimo valdyti nepavyko: ' + e.message); }
+      } catch (e) { log('Pasipriešinimo valdyti nepavyko: ' + errText(e)); }
     } else {
       const cps = await server.getPrimaryService(0x1818);
       S.pm.name = device.name || 'Galios matuoklis';
@@ -443,8 +450,8 @@ async function connectTrainer(showAll) {
     }
     updateDevStatus();
   } catch (e) {
-    if (e.name === 'NotFoundError') log('Įrenginys nepasirinktas. Jei treniruoklio sąraše nėra, pabandykite „rodyti visus“.');
-    else log('Klaida: ' + e.name + ': ' + e.message);
+    if (e && e.name === 'NotFoundError') log('Įrenginys nepasirinktas. Jei treniruoklio sąraše nėra, pabandykite „rodyti visus“.');
+    else log('Klaida: ' + errText(e));
   }
 }
 
@@ -460,7 +467,7 @@ $('btnHr').onclick = async () => {
     S.hr.name = device.name || 'Pulso jutiklis';
     log('Pulsas gaunamas iš ' + S.hr.name);
     updateDevStatus();
-  } catch (e) { if (e.name !== 'NotFoundError') log('Klaida: ' + e.message); }
+  } catch (e) { if (!e || e.name !== 'NotFoundError') log('Klaida: ' + errText(e)); }
 };
 
 async function sendGrade(grade) {
@@ -470,7 +477,7 @@ async function sendGrade(grade) {
   if (t.sending || (!changed && now - t.lastSendTs < 5000) || now - t.lastSendTs < 1000) return;
   t.sending = true;
   try { await t.cp.writeValueWithResponse(ftmsSimCommand(grade)); t.lastGradeSent = grade; t.lastSendTs = now; }
-  catch (e) { log('Nuolydžio siųsti nepavyko: ' + e.message); t.lastSendTs = now; }
+  catch (e) { log('Nuolydžio siųsti nepavyko: ' + errText(e)); t.lastSendTs = now; }
   t.sending = false;
 }
 
@@ -625,7 +632,7 @@ $('btnExport').onclick = () => {
 };
 
 setRoute(S.route);
-log('Paruošta. Prijunkite įrangą arba naudokite simuliaciją.');
+log('Paruošta (v4). Bluetooth: ' + (navigator.bluetooth ? 'yra' : 'nėra') + '. Naršyklė: ' + navigator.userAgent.slice(0, 120));
 </script>
 </body>
 </html>
