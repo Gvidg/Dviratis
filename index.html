@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="lt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Virtualus dviratis – prototipas</title>
+<style>
+  :root { --bg:#0f1418; --panel:#182027; --line:#2a353f; --text:#e8eef2; --muted:#8a9aa6; --accent:#3aa0ff; --up:#ff7a45; --down:#3ecf8e; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; justify-content:space-between; padding:12px 20px; border-bottom:1px solid var(--line); gap:12px; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; font-weight:600; }
+  .btns { display:flex; gap:8px; flex-wrap:wrap; }
+  button, select, input { font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 12px; }
+  button { cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button:disabled { opacity:.45; cursor:default; }
+  .dev { font-size:13px; color:var(--muted); }
+  .dev b { color:var(--down); font-weight:600; }
+  main { display:grid; grid-template-columns: 320px 1fr; gap:16px; padding:16px 20px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } main > section:first-child { order:2; } #map { height:240px; } }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .panel h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 10px; font-weight:600; }
+  label { display:block; font-size:13px; color:var(--muted); margin:10px 0 4px; }
+  .row { display:flex; gap:8px; }
+  .row > * { flex:1; min-width:0; }
+  input[type=number], select { width:100%; }
+  input[type=range] { width:100%; padding:0; }
+  .metrics { display:grid; grid-template-columns: repeat(4, 1fr); gap:10px; }
+  @media (max-width: 700px) { .metrics { grid-template-columns: repeat(2, 1fr); } }
+  .m { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 14px; }
+  .m .v { font-size:38px; font-weight:700; font-variant-numeric: tabular-nums; line-height:1.1; }
+  .m .u { font-size:13px; color:var(--muted); }
+  .m.big .v { font-size:52px; color:var(--accent); }
+  .grade-up { color:var(--up); } .grade-down { color:var(--down); }
+  canvas { width:100%; display:block; border-radius:10px; background:#11181e; }
+  #map { height:320px; } #profile { height:140px; }
+  .stack { display:flex; flex-direction:column; gap:12px; }
+  .note { font-size:12px; color:var(--muted); line-height:1.45; }
+  .progress { height:8px; background:#11181e; border-radius:4px; overflow:hidden; margin-top:6px; }
+  .progress > div { height:100%; width:0; background:var(--accent); }
+  #log { font-family: ui-monospace, Menlo, Consolas, monospace; font-size:11px; color:var(--muted); max-height:120px; overflow:auto; white-space:pre-wrap; }
+  .banner { padding:10px 14px; border-radius:10px; background:#3a2a12; color:#ffc46b; font-size:13px; display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🚴 Virtualus dviratis – prototipas</h1>
+  <div class="btns">
+    <button id="btnTrainer">Prijungti treniruoklį / galios matuoklį</button>
+    <button id="btnHr">Prijungti pulsą</button>
+  </div>
+  <div class="dev" id="devStatus">Įranga neprijungta</div>
+</header>
+
+<main>
+  <section class="stack">
+    <div class="banner" id="noBt">Ši naršyklė nepalaiko „Web Bluetooth“. Naudokite „Chrome“ arba „Edge“ kompiuteryje ar „Android“ telefone. Be įrangos galite bandyti su simuliacijos slankikliu.</div>
+
+    <div class="panel">
+      <h2>Maršrutas</h2>
+      <label>Trasa</label>
+      <select id="routeSel">
+        <option value="demo">Demonstracinis kalvotas ratas (8 km, sugeneruotas)</option>
+        <option value="flat">Lygus ratas (5 km, sugeneruotas)</option>
+        <option value="gpx">Įkelti savo GPX failą…</option>
+      </select>
+      <input type="file" id="gpxFile" accept=".gpx" style="display:none">
+      <div class="note" id="routeInfo" style="margin-top:6px"></div>
+      <label>Atstumas, km</label>
+      <input type="number" id="targetKm" value="10" min="1" max="300" step="1">
+    </div>
+
+    <div class="panel">
+      <h2>Dviratininkas</h2>
+      <div class="row">
+        <div><label>Svoris, kg</label><input type="number" id="riderKg" value="75" min="30" max="200"></div>
+        <div><label>Dviratis, kg</label><input type="number" id="bikeKg" value="9" min="5" max="30"></div>
+      </div>
+      <label>Treniruoklio sunkumas: <span id="diffVal">50</span> %</label>
+      <input type="range" id="difficulty" min="0" max="100" value="50">
+      <div class="note">Kiek tikro nuolydžio perduodama treniruokliui. 100 % = kaip tikrame kelyje, 50 % = kalvos jaučiamos perpus lengviau (kaip „Zwift“ numatytasis).</div>
+    </div>
+
+    <div class="panel">
+      <h2>Simuliacija be įrangos</h2>
+      <label>Galia: <span id="simVal">0</span> W</label>
+      <input type="range" id="simPower" min="0" max="600" value="0" step="5">
+      <div class="note">Naudojama tik tada, kai neprijungtas joks galios šaltinis. Patogu išbandyti programėlę be treniruoklio.</div>
+    </div>
+
+    <div class="panel">
+      <h2>Ryšio žurnalas</h2>
+      <div id="log"></div>
+    </div>
+  </section>
+
+  <section class="stack">
+    <div class="metrics">
+      <div class="m big"><div class="v" id="mPower">0</div><div class="u">W galia</div></div>
+      <div class="m"><div class="v" id="mSpeed">0.0</div><div class="u">km/h greitis</div></div>
+      <div class="m"><div class="v" id="mCad">–</div><div class="u">rpm kadencija (D100 jos nesiunčia)</div></div>
+      <div class="m"><div class="v" id="mHr">–</div><div class="u">bpm pulsas</div></div>
+      <div class="m"><div class="v" id="mGrade">0.0</div><div class="u">% nuolydis</div></div>
+      <div class="m"><div class="v" id="mDist">0.00</div><div class="u" id="mDistU">km iš 10</div></div>
+      <div class="m"><div class="v" id="mTime">0:00</div><div class="u">laikas</div></div>
+      <div class="m"><div class="v" id="mAvg">0</div><div class="u">W vidutinė galia</div></div>
+    </div>
+    <div class="panel">
+      <div class="progress"><div id="progBar"></div></div>
+    </div>
+    <div class="row" style="gap:12px">
+      <div class="panel">
+        <div class="row">
+          <button class="primary" id="btnStart">Pradėti</button>
+          <button id="btnReset">Iš naujo</button>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button id="btnExport" disabled>Atsisiųsti .TCX (Strava)</button>
+        </div>
+      </div>
+  
+      <div class="panel">
+        <h2>Virtualios pavaros</h2>
+        <div class="row" style="align-items:center">
+          <button id="gearDown" style="font-size:28px;padding:10px 0">−</button>
+          <div style="text-align:center"><div id="gearVal" style="font-size:40px;font-weight:700;font-variant-numeric:tabular-nums">12</div><div class="note">iš 24</div></div>
+          <button id="gearUp" style="font-size:28px;padding:10px 0">+</button>
+        </div>
+        <div class="note" style="margin-top:8px">Treniruokliams su „Zwift Cog“ (viena žvaigždutė). Lengvesnė pavara sumažina treniruokliui siunčiamą pasipriešinimą, sunkesnė padidina. Klaviatūra: rodyklės ↑/↓ arba +/−.</div>
+      </div>
+  
+    </div>
+    <div class="panel"><h2>Žemėlapis</h2><canvas id="map"></canvas></div>
+    <div class="panel"><h2>Aukščio profilis <span id="eleNow" style="text-transform:none;letter-spacing:0"></span></h2><canvas id="profile"></canvas></div>
+  </section>
+</main>
+
+<script>
+/* ===================== CORE START (gryna logika, be DOM) ===================== */
+
+// --- FTMS: Indoor Bike Data (0x2AD2) ---
+function parseIndoorBikeData(dv) {
+  let o = 0; const flags = dv.getUint16(o, true); o += 2; const r = {};
+  if (!(flags & 0x0001)) { r.speedKmh = dv.getUint16(o, true) / 100; o += 2; } // bit0=0 => greitis yra
+  if (flags & 0x0002) o += 2;                                                 // vid. greitis
+  if (flags & 0x0004) { r.cadence = dv.getUint16(o, true) / 2; o += 2; }     // kadencija, 0.5 rpm
+  if (flags & 0x0008) o += 2;                                                 // vid. kadencija
+  if (flags & 0x0010) o += 3;                                                 // bendras atstumas (uint24)
+  if (flags & 0x0020) o += 2;                                                 // pasipriešinimo lygis
+  if (flags & 0x0040) { r.power = dv.getInt16(o, true); o += 2; }            // galia, W
+  if (flags & 0x0080) o += 2;                                                 // vid. galia
+  if (flags & 0x0100) o += 5;                                                 // energija
+  if (flags & 0x0200) { r.hr = dv.getUint8(o); o += 1; }                     // pulsas
+  return r;
+}
+
+// --- Cycling Power Measurement (0x2A63) ---
+function parseCyclingPower(dv, prev) {
+  let o = 0; const flags = dv.getUint16(o, true); o += 2; const r = {};
+  r.power = dv.getInt16(o, true); o += 2;
+  if (flags & 0x0001) o += 1;   // pedalų balansas
+  if (flags & 0x0004) o += 2;   // sukauptas sukimo momentas
+  if (flags & 0x0010) o += 6;   // rato apsisukimai
+  if (flags & 0x0020) {         // švaistiklio apsisukimai -> kadencija
+    const revs = dv.getUint16(o, true), time = dv.getUint16(o + 2, true);
+    r.crank = { revs, time };
+    if (prev && prev.crank) {
+      const dRevs = (revs - prev.crank.revs + 65536) % 65536;
+      const dTime = (time - prev.crank.time + 65536) % 65536; // 1/1024 s
+      if (dTime > 0 && dRevs > 0 && dRevs < 20) r.cadence = dRevs / (dTime / 1024) * 60;
+    }
+  }
+  return r;
+}
+
+// --- Heart Rate Measurement (0x2A37) ---
+function parseHeartRate(dv) {
+  const flags = dv.getUint8(0);
+  return (flags & 0x01) ? dv.getUint16(1, true) : dv.getUint8(1);
+}
+
+// --- FTMS Control Point komandos (0x2AD9) ---
+function ftmsSimCommand(gradePct, windMs = 0, crr = 0.004, cw = 0.51) {
+  const b = new ArrayBuffer(7), dv = new DataView(b);
+  dv.setUint8(0, 0x11);                                                    // Set Indoor Bike Simulation Parameters
+  dv.setInt16(1, Math.round(windMs * 1000), true);                         // vėjas, 0.001 m/s
+  dv.setInt16(3, Math.round(Math.max(-40, Math.min(40, gradePct)) * 100), true); // nuolydis, 0.01 %
+  dv.setUint8(5, Math.round(crr * 10000));                                 // riedėjimo pasipriešinimas, 0.0001
+  dv.setUint8(6, Math.round(cw * 100));                                    // vėjo pasipriešinimo koef., 0.01 kg/m
+  return new Uint8Array(b);
+}
+
+// --- Virtualios pavaros (Zwift Cog tipo treniruokliams) ---
+// Paprastas modelis: kiekviena pavara keičia treniruokliui siunčiamą nuolydį.
+// 12-ta pavara neutrali, kiekvienas žingsnis ±0.75 %.
+const GEARS = { count: 24, neutral: 12, stepPct: 0.75 };
+function trainerGrade(routeGradePct, difficultyPct, gear) {
+  const g = routeGradePct * difficultyPct / 100 + (gear - GEARS.neutral) * GEARS.stepPct;
+  return Math.max(-10, Math.min(20, g));
+}
+
+// --- Fizika: galia -> greitis ---
+const PHYS = { g: 9.81, rho: 1.225, cda: 0.32, crr: 0.004, eta: 0.97 };
+function physicsStep(v, powerW, gradePct, massKg, dt) {
+  const th = Math.atan(gradePct / 100);
+  const Fg = massKg * PHYS.g * Math.sin(th);
+  const Frr = PHYS.crr * massKg * PHYS.g * Math.cos(th);
+  const Fa = 0.5 * PHYS.rho * PHYS.cda * v * v;
+  const Fp = powerW * PHYS.eta / Math.max(v, 1.0);
+  let F = Fp - Fg - Fa - (v > 0.05 ? Frr : Math.min(Frr, Math.max(0, Fp - Fg)));
+  const a = F / (massKg + 1.0); // +1 kg ratų inercijai
+  return Math.max(0, v + a * dt);
+}
+
+// --- Maršrutai ---
+function buildRoute(points, name, isLoop) {
+  // points: [{x,y,ele}] metrais
+  const dist = [0];
+  for (let i = 1; i < points.length; i++) {
+    const dx = points[i].x - points[i-1].x, dy = points[i].y - points[i-1].y;
+    dist.push(dist[i-1] + Math.hypot(dx, dy));
+  }
+  // aukščio išlyginimas (slenkantis vidurkis ~ 60 m)
+  const raw = points.map(p => p.ele), ele = [];
+  for (let i = 0; i < raw.length; i++) {
+    let s = 0, n = 0;
+    for (let j = i; j >= 0 && dist[i] - dist[j] <= 30; j--) { s += raw[j]; n++; }
+    for (let j = i + 1; j < raw.length && dist[j] - dist[i] <= 30; j++) { s += raw[j]; n++; }
+    ele.push(s / n);
+  }
+  const total = dist[dist.length - 1];
+  let gain = 0; for (let i = 1; i < ele.length; i++) if (ele[i] > ele[i-1]) gain += ele[i] - ele[i-1];
+  return { name, isLoop, x: points.map(p => p.x), y: points.map(p => p.y), ele, dist, total, gain,
+           minEle: Math.min(...ele), maxEle: Math.max(...ele) };
+}
+function routeIndex(r, d) {
+  let lo = 0, hi = r.dist.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (r.dist[m] <= d) lo = m; else hi = m; }
+  return lo;
+}
+function routeAt(r, dRaw) {
+  const d = ((dRaw % r.total) + r.total) % r.total;
+  const i = routeIndex(r, d), j = Math.min(i + 1, r.dist.length - 1);
+  const seg = r.dist[j] - r.dist[i], t = seg > 0 ? (d - r.dist[i]) / seg : 0;
+  return { x: r.x[i] + (r.x[j] - r.x[i]) * t, y: r.y[i] + (r.y[j] - r.y[i]) * t,
+           ele: r.ele[i] + (r.ele[j] - r.ele[i]) * t, d };
+}
+function routeGrade(r, d) {
+  const h = 20;
+  let a = d - h, b = d + h;
+  if (!r.isLoop) { a = Math.max(0, Math.min(r.total - 2*h, a)); b = a + 2*h; }
+  const g = (routeAt(r, b).ele - routeAt(r, a).ele) / (b - a) * 100;
+  return Math.max(-20, Math.min(20, g));
+}
+function makeDemoRoute(kind) {
+  const pts = [];
+  if (kind === 'flat') {
+    const L = 5000, n = 250;
+    for (let i = 0; i <= n; i++) { const t = i / n * 2 * Math.PI;
+      const R = L / (2 * Math.PI);
+      pts.push({ x: R * 1.4 * Math.cos(t), y: R * 0.7 * Math.sin(t), ele: 20 + 1.5 * Math.sin(2 * t) }); }
+    // pataisome, kad ilgis būtų ~5 km
+    return scaleRoute(buildRoute(pts, 'Lygus ratas', true), 5000, pts);
+  }
+  const n = 400;
+  for (let i = 0; i <= n; i++) { const t = i / n * 2 * Math.PI;
+    const R = 1000 + 180 * Math.sin(3 * t) + 90 * Math.cos(5 * t);
+    pts.push({ x: R * Math.cos(t), y: R * 0.8 * Math.sin(t), ele: 0 }); }
+  const tmp = buildRoute(pts, '', true);
+  pts.forEach((p, i) => { const s = tmp.dist[i] / tmp.total * 2 * Math.PI;
+    p.ele = 120 + 22 * Math.cos(3 * s) + 7 * Math.cos(7 * s); }); // startas lygioje vietoje
+  return scaleRoute(buildRoute(pts, 'Demonstracinis kalvotas ratas', true), 8000, pts);
+}
+function scaleRoute(r, targetLen, pts) {
+  const k = targetLen / r.total;
+  return buildRoute(pts.map(p => ({ x: p.x * k, y: p.y * k, ele: p.ele })), r.name, r.isLoop);
+}
+function parseGpx(text) {
+  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  let nodes = [...doc.getElementsByTagName('trkpt')];
+  if (!nodes.length) nodes = [...doc.getElementsByTagName('rtept')];
+  if (nodes.length < 2) throw new Error('GPX faile nerasta trasos taškų');
+  const raw = nodes.map(n => ({ lat: +n.getAttribute('lat'), lon: +n.getAttribute('lon'),
+    ele: n.getElementsByTagName('ele')[0] ? +n.getElementsByTagName('ele')[0].textContent : 0 }));
+  const lat0 = raw[0].lat, lon0 = raw[0].lon, kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 110540;
+  const pts = raw.map(p => ({ x: (p.lon - lon0) * kx, y: (p.lat - lat0) * ky, ele: p.ele, lat: p.lat, lon: p.lon }));
+  const nameEl = doc.getElementsByTagName('name')[0];
+  const first = pts[0], last = pts[pts.length - 1];
+  const isLoop = Math.hypot(first.x - last.x, first.y - last.y) < 200;
+  const r = buildRoute(pts, nameEl ? nameEl.textContent.trim() : 'GPX trasa', isLoop);
+  r.geo = { lat0, lon0, kx, ky };
+  return r;
+}
+
+// --- TCX eksportas (Strava, Garmin Connect, TrainingPeaks jį priima) ---
+function buildTcx(samples, startDate, route) {
+  const iso = t => new Date(startDate.getTime() + t * 1000).toISOString();
+  const last = samples[samples.length - 1] || { t: 0, dist: 0 };
+  const tp = samples.map(s => {
+    let pos = '';
+    if (route.geo) {
+      const p = routeAt(route, s.dist);
+      pos = `<Position><LatitudeDegrees>${(route.geo.lat0 + p.y / route.geo.ky).toFixed(7)}</LatitudeDegrees><LongitudeDegrees>${(route.geo.lon0 + p.x / route.geo.kx).toFixed(7)}</LongitudeDegrees></Position>`;
+    }
+    return `<Trackpoint><Time>${iso(s.t)}</Time>${pos}<AltitudeMeters>${s.ele.toFixed(1)}</AltitudeMeters><DistanceMeters>${s.dist.toFixed(1)}</DistanceMeters>` +
+      (s.hr ? `<HeartRateBpm><Value>${Math.round(s.hr)}</Value></HeartRateBpm>` : '') +
+      (s.cad != null ? `<Cadence>${Math.round(s.cad)}</Cadence>` : '') +
+      `<Extensions><ns3:TPX><ns3:Speed>${s.v.toFixed(2)}</ns3:Speed><ns3:Watts>${Math.round(s.p)}</ns3:Watts></ns3:TPX></Extensions></Trackpoint>`;
+  }).join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2" xmlns:ns3="http://www.garmin.com/xmlschemas/ActivityExtension/v2">
+<Activities><Activity Sport="Biking"><Id>${iso(0)}</Id>
+<Lap StartTime="${iso(0)}"><TotalTimeSeconds>${last.t}</TotalTimeSeconds><DistanceMeters>${last.dist.toFixed(1)}</DistanceMeters><Calories>0</Calories><Intensity>Active</Intensity><TriggerMethod>Manual</TriggerMethod>
+<Track>
+${tp}
+</Track></Lap>
+<Notes>Virtualus dviratis – ${route.name}</Notes>
+</Activity></Activities></TrainingCenterDatabase>`;
+}
+
+/* ===================== CORE END ===================== */
+
+// ===================== Programėlės būsena =====================
+const $ = id => document.getElementById(id);
+const S = {
+  route: makeDemoRoute('demo'),
+  riding: false, finished: false,
+  dist: 0, v: 0, elapsed: 0, energyJ: 0, startDate: null,
+  samples: [], lastSampleT: -1, gear: 12,
+  trainer: { power: null, cadence: null, hr: null, ts: 0, cp: null, name: null, controllable: false, lastGradeSent: null, lastSendTs: 0 },
+  pm: { power: null, cadence: null, ts: 0, prev: null, name: null },
+  hr: { bpm: null, ts: 0, name: null },
+};
+
+function log(msg) { const el = $('log'); el.textContent += new Date().toLocaleTimeString() + '  ' + msg + '\n'; el.scrollTop = el.scrollHeight; }
+
+function updateDevStatus() {
+  const parts = [];
+  if (S.trainer.name) parts.push(`Treniruoklis: <b>${esc(S.trainer.name)}</b>${S.trainer.controllable ? ' (valdomas)' : ''}`);
+  if (S.pm.name) parts.push(`Galios matuoklis: <b>${esc(S.pm.name)}</b>`);
+  if (S.hr.name) parts.push(`Pulsas: <b>${esc(S.hr.name)}</b>`);
+  $('devStatus').innerHTML = parts.length ? parts.join(' · ') : 'Įranga neprijungta';
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c])); }
+
+// ===================== Bluetooth =====================
+if (!navigator.bluetooth) { $('noBt').style.display = 'block'; $('btnTrainer').disabled = true; $('btnHr').disabled = true; }
+
+$('btnTrainer').onclick = async () => {
+  try {
+    const device = await navigator.bluetooth.requestDevice({
+      filters: [{ services: [0x1826] }, { services: [0x1818] }],
+      optionalServices: [0x1826, 0x1818, 0x180d]
+    });
+    log('Jungiamasi prie ' + device.name + '…');
+    device.addEventListener('gattserverdisconnected', () => {
+      log(device.name + ' atsijungė');
+      if (S.trainer.name === device.name) { S.trainer.name = null; S.trainer.cp = null; S.trainer.controllable = false; }
+      if (S.pm.name === device.name) S.pm.name = null;
+      updateDevStatus();
+    });
+    const server = await device.gatt.connect();
+    let ftms = null;
+    try { ftms = await server.getPrimaryService(0x1826); } catch (e) {}
+    if (ftms) {
+      S.trainer.name = device.name || 'Treniruoklis';
+      const data = await ftms.getCharacteristic(0x2AD2);
+      data.addEventListener('characteristicvaluechanged', e => {
+        const r = parseIndoorBikeData(e.target.value);
+        if (r.power != null) S.trainer.power = r.power;
+        if (r.cadence != null) S.trainer.cadence = r.cadence;
+        if (r.hr) S.trainer.hr = r.hr;
+        S.trainer.ts = performance.now();
+      });
+      await data.startNotifications();
+      log('FTMS duomenys gaunami');
+      try {
+        const cp = await ftms.getCharacteristic(0x2AD9);
+        cp.addEventListener('characteristicvaluechanged', e => {
+          const v = e.target.value;
+          if (v.getUint8(0) === 0x80 && v.getUint8(2) !== 0x01) log(`Treniruoklis atmetė komandą 0x${v.getUint8(1).toString(16)} (kodas ${v.getUint8(2)})`);
+        });
+        await cp.startNotifications();
+        await cp.writeValueWithResponse(new Uint8Array([0x00])); // Request Control
+        await cp.writeValueWithResponse(new Uint8Array([0x07])); // Start / Resume
+        S.trainer.cp = cp; S.trainer.controllable = true;
+        log('Treniruoklio pasipriešinimas valdomas (SIM režimas)');
+      } catch (e) { log('Pasipriešinimo valdyti nepavyko: ' + e.message); }
+    } else {
+      const cps = await server.getPrimaryService(0x1818);
+      S.pm.name = device.name || 'Galios matuoklis';
+      const m = await cps.getCharacteristic(0x2A63);
+      m.addEventListener('characteristicvaluechanged', e => {
+        const r = parseCyclingPower(e.target.value, S.pm.prev);
+        S.pm.power = r.power;
+        if (r.cadence != null) { S.pm.cadence = r.cadence; S.pm.cadTs = performance.now(); }
+        if (r.crank) S.pm.prev = r;
+        S.pm.ts = performance.now();
+      });
+      await m.startNotifications();
+      log('Galios matuoklio duomenys gaunami');
+    }
+    updateDevStatus();
+  } catch (e) { if (e.name !== 'NotFoundError') log('Klaida: ' + e.message); }
+};
+
+$('btnHr').onclick = async () => {
+  try {
+    const device = await navigator.bluetooth.requestDevice({ filters: [{ services: [0x180d] }] });
+    device.addEventListener('gattserverdisconnected', () => { log(device.name + ' atsijungė'); S.hr.name = null; updateDevStatus(); });
+    const server = await device.gatt.connect();
+    const svc = await server.getPrimaryService(0x180d);
+    const ch = await svc.getCharacteristic(0x2A37);
+    ch.addEventListener('characteristicvaluechanged', e => { S.hr.bpm = parseHeartRate(e.target.value); S.hr.ts = performance.now(); });
+    await ch.startNotifications();
+    S.hr.name = device.name || 'Pulso jutiklis';
+    log('Pulsas gaunamas iš ' + S.hr.name);
+    updateDevStatus();
+  } catch (e) { if (e.name !== 'NotFoundError') log('Klaida: ' + e.message); }
+};
+
+async function sendGrade(grade) {
+  const t = S.trainer; if (!t.cp) return;
+  const now = performance.now();
+  const changed = t.lastGradeSent == null || Math.abs(grade - t.lastGradeSent) >= 0.1;
+  if (t.sending || (!changed && now - t.lastSendTs < 5000) || now - t.lastSendTs < 1000) return;
+  t.sending = true;
+  try { await t.cp.writeValueWithResponse(ftmsSimCommand(grade)); t.lastGradeSent = grade; t.lastSendTs = now; }
+  catch (e) { log('Nuolydžio siųsti nepavyko: ' + e.message); t.lastSendTs = now; }
+  t.sending = false;
+}
+
+// ===================== Duomenų šaltiniai =====================
+function current() {
+  const now = performance.now(), fresh = ts => now - ts < 3000;
+  let power = null, cadence = null, hr = null;
+  if (S.trainer.name && fresh(S.trainer.ts)) { power = S.trainer.power; cadence = S.trainer.cadence; hr = S.trainer.hr; }
+  if (S.pm.name && fresh(S.pm.ts)) { power = S.pm.power; cadence = (S.pm.cadTs && now - S.pm.cadTs < 3000) ? S.pm.cadence : 0; }
+  if (S.hr.name && fresh(S.hr.ts)) hr = S.hr.bpm;
+  const hasDevice = !!(S.trainer.name || S.pm.name);
+  if (!hasDevice) power = +$('simPower').value;
+  if ((S.trainer.name || S.pm.name) && power == null) power = 0;
+  return { power: Math.max(0, power || 0), cadence, hr, hasDevice };
+}
+
+// ===================== Pagrindinis ciklas =====================
+const DT = 0.2;
+setInterval(() => {
+  const c = current();
+  const grade = routeGrade(S.route, S.dist);
+  const target = (+$('targetKm').value || 10) * 1000;
+  if (S.riding && !S.finished) {
+    const mass = (+$('riderKg').value || 75) + (+$('bikeKg').value || 9);
+    S.v = physicsStep(S.v, c.power, grade, mass, DT);
+    S.dist += S.v * DT; S.elapsed += DT; S.energyJ += c.power * DT;
+    const t = Math.floor(S.elapsed);
+    if (t !== S.lastSampleT) {
+      S.lastSampleT = t;
+      S.samples.push({ t, dist: S.dist, p: c.power, cad: c.cadence, hr: c.hr, v: S.v, ele: routeAt(S.route, S.dist).ele });
+    }
+    if (S.dist >= target) { S.dist = target; S.finished = true; S.riding = false; $('btnStart').textContent = 'Baigta 🎉'; $('btnStart').disabled = true; log('Treniruotė baigta!'); }
+    $('btnExport').disabled = S.samples.length < 2;
+  }
+  sendGrade(trainerGrade(grade, +$('difficulty').value, S.gear));
+  render(c, grade, target);
+}, DT * 1000);
+
+// ===================== Atvaizdavimas =====================
+function fmtTime(s) { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(ss).padStart(2, '0'); }
+
+function render(c, grade, target) {
+  $('mPower').textContent = Math.round(c.power);
+  $('mSpeed').textContent = (S.v * 3.6).toFixed(1);
+  $('mCad').textContent = c.cadence != null ? Math.round(c.cadence) : '–';
+  $('mHr').textContent = c.hr ? Math.round(c.hr) : '–';
+  const gEl = $('mGrade'); gEl.textContent = (grade > 0 ? '+' : '') + grade.toFixed(1);
+  gEl.className = 'v ' + (grade > 0.5 ? 'grade-up' : grade < -0.5 ? 'grade-down' : '');
+  $('mDist').textContent = (S.dist / 1000).toFixed(2);
+  $('mDistU').textContent = 'km iš ' + (target / 1000);
+  $('mTime').textContent = fmtTime(S.elapsed);
+  $('mAvg').textContent = S.elapsed > 0 ? Math.round(S.energyJ / S.elapsed) : 0;
+  $('progBar').style.width = Math.min(100, S.dist / target * 100) + '%';
+  $('eleNow').textContent = '· ' + Math.round(routeAt(S.route, S.dist).ele) + ' m';
+  drawMap(); drawProfile();
+}
+
+function fitCanvas(cv) {
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== w * dpr || cv.height !== h * dpr) { cv.width = w * dpr; cv.height = h * dpr; }
+  const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+  return { ctx, w, h };
+}
+
+function drawMap() {
+  const { ctx, w, h } = fitCanvas($('map')), r = S.route, pad = 24;
+  const minX = Math.min(...r.x), maxX = Math.max(...r.x), minY = Math.min(...r.y), maxY = Math.max(...r.y);
+  const k = Math.min((w - 2 * pad) / (maxX - minX || 1), (h - 2 * pad) / (maxY - minY || 1));
+  const ox = (w - (maxX - minX) * k) / 2, oy = (h - (maxY - minY) * k) / 2;
+  const P = (x, y) => [ox + (x - minX) * k, h - (oy + (y - minY) * k)];
+  // trasa nuspalvinta pagal nuolydį
+  ctx.lineWidth = 5; ctx.lineCap = 'round';
+  for (let i = 1; i < r.x.length; i++) {
+    const g = (r.ele[i] - r.ele[i-1]) / Math.max(1, r.dist[i] - r.dist[i-1]) * 100;
+    ctx.strokeStyle = g > 4 ? '#ff7a45' : g > 1.5 ? '#ffb347' : g < -1.5 ? '#3ecf8e' : '#4d6272';
+    ctx.beginPath(); ctx.moveTo(...P(r.x[i-1], r.y[i-1])); ctx.lineTo(...P(r.x[i], r.y[i])); ctx.stroke();
+  }
+  const s = P(r.x[0], r.y[0]);
+  ctx.fillStyle = '#fff'; ctx.fillRect(s[0] - 2, s[1] - 9, 4, 18);
+  const p = routeAt(r, S.dist), q = P(p.x, p.y);
+  ctx.beginPath(); ctx.arc(q[0], q[1], 9, 0, 2 * Math.PI); ctx.fillStyle = '#3aa0ff'; ctx.fill();
+  ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.stroke();
+}
+
+function drawProfile() {
+  const { ctx, w, h } = fitCanvas($('profile')), r = S.route, padT = 10, padB = 18;
+  const lo = r.minEle - 5, hi = r.maxEle + 5;
+  const X = d => d / r.total * w, Y = e => padT + (1 - (e - lo) / (hi - lo || 1)) * (h - padT - padB);
+  ctx.beginPath(); ctx.moveTo(0, h - padB);
+  for (let i = 0; i < r.dist.length; i++) ctx.lineTo(X(r.dist[i]), Y(r.ele[i]));
+  ctx.lineTo(w, h - padB); ctx.closePath();
+  ctx.fillStyle = '#25384a'; ctx.fill();
+  const d = ((S.dist % r.total) + r.total) % r.total;
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, X(d), h); ctx.clip();
+  ctx.beginPath(); ctx.moveTo(0, h - padB);
+  for (let i = 0; i < r.dist.length; i++) ctx.lineTo(X(r.dist[i]), Y(r.ele[i]));
+  ctx.lineTo(w, h - padB); ctx.closePath(); ctx.fillStyle = '#2f6ea8'; ctx.fill(); ctx.restore();
+  const p = routeAt(r, S.dist);
+  ctx.beginPath(); ctx.arc(X(d), Y(p.ele), 6, 0, 2 * Math.PI); ctx.fillStyle = '#fff'; ctx.fill();
+  ctx.fillStyle = '#8a9aa6'; ctx.font = '11px system-ui';
+  ctx.fillText(Math.round(r.maxEle) + ' m', 4, padT + 10);
+  ctx.fillText(Math.round(r.minEle) + ' m', 4, h - padB - 4);
+  ctx.textAlign = 'right'; ctx.fillText((r.total / 1000).toFixed(1) + ' km', w - 4, h - 4); ctx.textAlign = 'left';
+}
+
+// ===================== Valdikliai =====================
+function setRoute(r) {
+  S.route = r;
+  const laps = (+$('targetKm').value * 1000) / r.total;
+  $('routeInfo').textContent = `${r.name}: ${(r.total / 1000).toFixed(1)} km, +${Math.round(r.gain)} m aukščio` +
+    (r.isLoop ? ` · pasirinktas atstumas ≈ ${laps.toFixed(1)} rato` : ' · ne ratas: pasiekus pabaigą grįžtama į pradžią');
+  resetRide();
+}
+function resetRide() {
+  Object.assign(S, { riding: false, finished: false, dist: 0, v: 0, elapsed: 0, energyJ: 0, samples: [], lastSampleT: -1, startDate: null });
+  $('btnStart').textContent = 'Pradėti'; $('btnStart').disabled = false; $('btnExport').disabled = true;
+}
+$('routeSel').onchange = e => {
+  if (e.target.value === 'gpx') { $('gpxFile').click(); return; }
+  setRoute(makeDemoRoute(e.target.value));
+};
+$('gpxFile').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { const r = parseGpx(await f.text()); setRoute(r); log('Įkelta trasa: ' + r.name); }
+  catch (err) { log('GPX klaida: ' + err.message); $('routeSel').value = 'demo'; setRoute(makeDemoRoute('demo')); }
+};
+$('targetKm').oninput = () => setRoute(S.route);
+$('difficulty').oninput = e => $('diffVal').textContent = e.target.value;
+$('simPower').oninput = e => $('simVal').textContent = e.target.value;
+$('btnStart').onclick = () => {
+  if (S.finished) return;
+  S.riding = !S.riding;
+  if (S.riding && !S.startDate) S.startDate = new Date();
+  $('btnStart').textContent = S.riding ? 'Pauzė' : 'Tęsti';
+};
+$('btnReset').onclick = resetRide;
+function shift(d) { S.gear = Math.max(1, Math.min(GEARS.count, S.gear + d)); $('gearVal').textContent = S.gear; }
+$('gearUp').onclick = () => shift(1);
+$('gearDown').onclick = () => shift(-1);
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  if (e.key === 'ArrowUp' || e.key === '+' || e.key === '=') { shift(1); e.preventDefault(); }
+  if (e.key === 'ArrowDown' || e.key === '-') { shift(-1); e.preventDefault(); }
+});
+$('btnExport').onclick = () => {
+  const xml = buildTcx(S.samples, S.startDate || new Date(), S.route);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([xml], { type: 'application/vnd.garmin.tcx+xml' }));
+  a.download = 'treniruote-' + (S.startDate || new Date()).toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.tcx';
+  a.click();
+};
+
+setRoute(S.route);
+log('Paruošta. Prijunkite įrangą arba naudokite simuliaciją.');
+</script>
+</body>
+</html>
